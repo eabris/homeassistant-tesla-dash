@@ -776,3 +776,29 @@
       target:
         entity_id: sensor.deye_ev_charger_session_energy
   mode: single
+
+- id: home_energy_daily_report
+  alias: "Home energy - Daily report (just after midnight)"
+  description: >
+    Sends yesterday's energy totals. Runs at 00:00:30, not 00:00:00: the
+    daily_* utility meters reset at midnight and keep the finished day in
+    their last_period attribute, so reading that gives the full day. Reading
+    the state at 00:00:00 would race the reset and report ~0 kWh. Replace
+    notify.mobile_app_your_phone with your phone's notify service
+    (Developer Tools -> Actions, search "notify.mobile_app").
+  trigger:
+    - trigger: time
+      at: "00:00:30"
+  action:
+    - action: notify.mobile_app_your_phone
+      data:
+        title: "📊 Daily Energy Summary"
+        message: |
+          Solar production: {{ state_attr('sensor.daily_solar_energy', 'last_period') | float(0) | round(2) }} kWh
+          Grid import: {{ state_attr('sensor.daily_grid_import', 'last_period') | float(0) | round(2) }} kWh
+          Grid export: {{ state_attr('sensor.daily_grid_export', 'last_period') | float(0) | round(2) }} kWh
+          Battery charge: {{ state_attr('sensor.daily_battery_charge', 'last_period') | float(0) | round(2) }} kWh
+          Battery discharge: {{ state_attr('sensor.daily_battery_discharge', 'last_period') | float(0) | round(2) }} kWh
+          Home consumption: {{ state_attr('sensor.daily_home_consumption', 'last_period') | float(0) | round(2) }} kWh
+          Report for {{ (now() - timedelta(days=1)).strftime('%Y-%m-%d') }}
+  mode: single

@@ -2866,3 +2866,31 @@ update (same chart element, no rebuild).
 * Keep `force_recreate: true` on the nested chart, and keep pressure
   values out of the nested chart config, or it rebuilds on every update.
 * Add any new entity a template reads to `triggers_update`.
+
+### 29. Home Energy Flows (W split + kWh meters) and Daily Report
+
+**Request:** split grid/battery power into import/export and
+charge/discharge, add solar and home consumption, daily kWh totals and a
+midnight notification. The pasted snippet had these problems for this system:
+* **Sources.** It read `sensor.grid_power`, `sensor.battery_power`,
+  `sensor.pv_power` (and `inverter_pv_power` in one place). The real entities
+  (see `dashboards/ha-custom-home-dash.yaml`) are `sensor.inverter_*_power`.
+* **Battery sign.** The snippet assumed + = charging. The user confirmed their
+  `sensor.inverter_battery_power` is **negative while charging**, so charge =
+  `-p` when p < 0 and discharge = `p` when p > 0. Grid: + = import.
+* **entity_id comes from `name:`** (Section 13). `name: "Grid Import"` would
+  create `sensor.grid_import`, so `sensor.grid_import_power` (read by Home
+  Consumption) would never exist. Names now end in "Power".
+* **`utility_meter` on a W sensor sums watts, not kWh.** Meters read new
+  `platform: integration` kWh sensors (`*_energy`, same pattern as the Deye
+  charger). The report's `sensor.daily_*` IDs are the meter keys.
+* **Midnight race.** The meters reset at 00:00:00. The report runs at
+  00:00:30 and reads each meter's `last_period`.
+* **`message: >` folds lines into one**; `|` is used. Markdown `**` isn't
+  rendered by mobile_app notifications, so it was dropped.
+* `float(0)` on a missing source reads as 0 W and skews the integrals, so
+  `availability:` is used. Home consumption is clamped at 0.
+* `notify.mobile_app_your_phone` is a placeholder (Section 10): replace it.
+
+**Rules:** keep the sign conventions in the comment above the template
+block; if the inverter or its entity names change, edit only those source IDs.

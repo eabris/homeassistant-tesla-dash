@@ -642,3 +642,18 @@ sensor.tesla_charging_session_cost               | sensor        | tariff       
 # (the Off branches multiplied energy by the default rate and ignored where
 # the car charged). Full auto, the home quota and solar surplus already only
 # act when the tracker is "home", so a Work zone is excluded automatically.
+
+# ─────────────────────────────────────────────────────────────
+# HOME ENERGY FLOWS + DAILY REPORT (agents.md Section 29, 2026-11-21)
+# ─────────────────────────────────────────────────────────────
+# Source sensors (inverter, not Tesla): sensor.inverter_grid_power (+ import / - export),
+# sensor.inverter_battery_power (+ discharge / - charge), sensor.inverter_pv_power.
+sensor.grid_import_power                         | sensor        | home_energy       | Grid Import Power               | Template (W, >= 0): importing part of sensor.inverter_grid_power.
+sensor.grid_export_power                         | sensor        | home_energy       | Grid Export Power               | Template (W, >= 0): exporting part of sensor.inverter_grid_power.
+sensor.battery_charge_power                      | sensor        | home_energy       | Battery Charge Power            | Template (W, >= 0): -sensor.inverter_battery_power while negative (charging).
+sensor.battery_discharge_power                   | sensor        | home_energy       | Battery Discharge Power         | Template (W, >= 0): sensor.inverter_battery_power while positive (discharging).
+sensor.solar_production_power                    | sensor        | home_energy       | Solar Production Power          | Template (W, >= 0): sensor.inverter_pv_power.
+sensor.home_consumption_power                    | sensor        | home_energy       | Home Consumption Power          | Template (W, >= 0): PV + grid import + battery discharge - grid export - battery charge. Includes the car charger. Unavailable if any input is.
+sensor.solar_production_energy                   | sensor        | home_energy       | Solar Production Energy         | Integration (kWh) of sensor.solar_production_power. Same pattern for grid_import_energy, grid_export_energy, battery_charge_energy, battery_discharge_energy, home_consumption_energy.
+sensor.daily_solar_energy                        | sensor        | home_energy       | Daily Solar Energy              | Utility meter (kWh, daily). Same for daily_grid_import, daily_grid_export, daily_battery_charge, daily_battery_discharge, daily_home_consumption (from the matching *_energy sensors).
+automation.home_energy_daily_report              | automation    | home_energy       | Home energy - Daily report      | 00:00:30: notifies yesterday's totals from the daily_* meters' last_period attribute via notify.mobile_app_your_phone (placeholder - replace with your phone's service).
