@@ -1083,7 +1083,7 @@ views:
       # first series fills. Keep the Bars series first: the header series
       # wait for its result.
       - type: custom:apexcharts-card
-        graph_span: 11d
+        graph_span: 30d
         header:
           show: true
           title: "Charging sessions"
@@ -1094,7 +1094,7 @@ views:
             decimals: 0
         apex_config:
           subtitle:
-            text: "kWh added per charging session, last 10 sessions."
+            text: "kWh added per charging session, last 30 sessions."
             offsetY: 0
             style:
               fontSize: "12px"
@@ -1115,7 +1115,7 @@ views:
             strokeDashArray: 4
           xaxis:
             type: numeric
-            tickAmount: 11
+            tickAmount: 6
             tooltip:
               enabled: false
             labels:
@@ -1138,7 +1138,9 @@ views:
                 if (!s) return '';
                 return '<div style="padding:6px 10px;font-size:12px;line-height:1.5">'
                   + '<div style="opacity:0.75">' + s.detail + '</div>'
-                  + '<div><b>' + s.kwh.toFixed(1) + ' kWh</b> added</div></div>';
+                  + '<div><b>' + s.kwh.toFixed(1) + ' kWh</b> added'
+                  + (s.peakKw === null ? ' · charger power not recorded' : ' · peak ' + s.peakKw.toFixed(1) + ' kW')
+                  + '</div></div>';
               }
           dataLabels:
             offsetY: -18
@@ -1160,16 +1162,17 @@ views:
               legend_value: false
               datalabels: true
             data_generator: |
-              const N = 10;
+              const N = 29;
               const work = (async () => {
                 const car = hass.states['input_text.tesla_car_name']?.state || 'tesla';
                 const eid = 'sensor.vehicle_charge_energy_added';
+                const pid = 'sensor.vehicle_charger_power';
                 const tid = `device_tracker.${car}_location`;
                 const res = await hass.callWS({
                   type: 'history/history_during_period',
                   start_time: new Date(Date.now() - 180 * 864e5).toISOString(),
                   end_time: new Date().toISOString(),
-                  entity_ids: [eid, tid],
+                  entity_ids: [eid, pid, tid],
                   minimal_response: true,
                   no_attributes: true,
                   significant_changes_only: true,
@@ -1203,6 +1206,17 @@ views:
                   for (const [tt, st] of track) { if (tt <= t + 60000) s = st; else break; }
                   return s === 'home' ? 'Home' : (!s || s === 'not_home' || s === 'unknown' || s === 'unavailable') ? 'Away' : s;
                 };
+                const power = (res[pid] || []).map((r) => [time(r), parseFloat(r.s)])
+                  .filter(([, kw]) => Number.isFinite(kw) && kw > 0);
+                const peakPower = (session) => {
+                  let peak = null;
+                  for (const [t, kw] of power) {
+                    if (session.start !== null && t >= session.start && t <= session.end) {
+                      peak = peak === null ? kw : Math.max(peak, kw);
+                    }
+                  }
+                  return peak === null ? null : Math.round(peak * 10) / 10;
+                };
                 const lang = hass.locale?.language || hass.language || 'en-GB';
                 const fmt = (t, o) => new Date(t).toLocaleString(lang, o);
                 const hm = { hour: '2-digit', minute: '2-digit' };
@@ -1214,6 +1228,7 @@ views:
                   const span = `${fmt(s.start, { weekday: 'short', day: 'numeric', month: 'short', ...hm })} – ${fmt(s.end, sameDay ? hm : { day: 'numeric', month: 'short', ...hm })}`;
                   return {
                     kwh: Math.round(s.kwh * 10) / 10,
+                    peakKw: peakPower(s),
                     label: [fmt(s.end, { day: 'numeric' }), fmt(s.end, { month: 'short' })],
                     detail: `${span} · ${where(s.end)}${now ? ' · charging now' : ''}`,
                   };
@@ -1239,7 +1254,7 @@ views:
               const list = await window.teslaChargeSessions?.ready || [];
               return list.length ? [[Date.now(), list[list.length - 1].kwh]] : [];
           - entity: sensor.vehicle_charge_energy_added
-            name: AVERAGE (LAST 10)
+            name: AVERAGE (LAST 30)
             color: '#1E88E5'
             unit: " kWh"
             float_precision: 1
@@ -1249,6 +1264,189 @@ views:
             data_generator: |
               const list = await window.teslaChargeSessions?.ready || [];
               return list.length ? [[Date.now(), list.reduce((a, s) => a + s.kwh, 0) / list.length]] : [];
+
+      # ── Monthly energy added by location ──
+      # Reuses the session-counter reset rules above, then assigns each
+      # session to the tracker zone at its end. Superchargers are identifiable
+      # only when their name is present in the recorded tracker state.
+      - type: custom:apexcharts-card
+        graph_span: 365d
+        header:
+          show: true
+          title: "Monthly energy added by location"
+          show_states: false
+        yaxis:
+          - min: 0
+            decimals: 0
+        apex_config:
+          subtitle:
+            text: "kWh per calendar month, last 12 months. Supercharger bars appear when the logged location says Supercharger."
+            offsetY: 0
+            style:
+              fontSize: "12px"
+              color: "#888888"
+          chart:
+            type: bar
+            height: 280
+            foreColor: '#7F7F7F'
+            toolbar:
+              show: false
+          plotOptions:
+            bar:
+              columnWidth: 70%
+              borderRadius: 2
+          grid:
+            borderColor: '#2D2D2D'
+            strokeDashArray: 4
+          legend:
+            show: true
+            position: bottom
+            horizontalAlign: center
+            fontSize: "11px"
+          xaxis:
+            type: datetime
+            labels:
+              rotate: -30
+              rotateAlways: true
+              hideOverlappingLabels: true
+              style:
+                fontSize: "9px"
+              datetimeFormatter:
+                month: "MM yy"
+          dataLabels:
+            enabled: false
+          tooltip:
+            shared: true
+            intersect: false
+        series:
+          - entity: sensor.vehicle_charge_energy_added
+            name: Home
+            type: column
+            color: '#1E88E5'
+            unit: " kWh"
+            float_precision: 1
+            show:
+              in_header: false
+              legend_value: false
+            data_generator: |
+              const work = (async () => {
+                const car = hass.states['input_text.tesla_car_name']?.state || 'tesla';
+                const energyId = 'sensor.vehicle_charge_energy_added';
+                const trackerId = `device_tracker.${car}_location`;
+                const history = await hass.callWS({
+                  type: 'history/history_during_period',
+                  start_time: new Date(Date.now() - 365 * 864e5).toISOString(),
+                  end_time: new Date().toISOString(),
+                  entity_ids: [energyId, trackerId],
+                  minimal_response: true,
+                  no_attributes: true,
+                  significant_changes_only: true,
+                });
+                const timestamp = (row) => ((row.lc ?? row.lu) || 0) * 1000;
+                const sessions = [];
+                let current = null;
+                let last = null;
+                for (const row of history[energyId] || []) {
+                  const value = parseFloat(row.s);
+                  if (isNaN(value)) continue;
+                  const time = timestamp(row);
+                  if (last === null || value < last * 0.5) {
+                    if (current) sessions.push(current);
+                    current = { kwh: value, end: null };
+                    last = value;
+                  } else if (value > last) {
+                    current.kwh = value;
+                    current.end = time;
+                    last = value;
+                  }
+                }
+                if (current) sessions.push(current);
+
+                const timeZone = hass.config?.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+                const parts = (time) => Object.fromEntries(
+                  new Intl.DateTimeFormat('en', {
+                    timeZone, year: 'numeric', month: '2-digit',
+                  }).formatToParts(new Date(time)).map((part) => [part.type, part.value])
+                );
+                const nowParts = parts(Date.now());
+                const monthKeys = [];
+                const monthTimes = [];
+                for (let offset = 11; offset >= 0; offset--) {
+                  const date = new Date(Date.UTC(Number(nowParts.year), Number(nowParts.month) - 1 - offset, 1));
+                  monthKeys.push(`${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`);
+                  monthTimes.push(date.getTime());
+                }
+                const categories = ['Home', 'Work', 'Away', 'Supercharger'];
+                const totals = Object.fromEntries(categories.map((name) => [name, Object.fromEntries(monthKeys.map((key) => [key, 0]))]));
+                const tracker = (history[trackerId] || []).map((row) => [timestamp(row), row.s]);
+                const workZoneId = (hass.states['input_text.tesla_rate_work_zone']?.state || '').trim().toLowerCase();
+                const workZoneName = workZoneId.startsWith('zone.')
+                  ? hass.states[workZoneId]?.attributes?.friendly_name?.trim().toLowerCase()
+                  : null;
+                const locationAt = (time) => {
+                  let state = null;
+                  for (const [trackerTime, trackerState] of tracker) {
+                    if (trackerTime <= time + 60000) state = trackerState;
+                    else break;
+                  }
+                  const normalized = String(state || '').trim().toLowerCase();
+                  if (normalized === 'home') return 'Home';
+                  if (workZoneName && normalized === workZoneName) return 'Work';
+                  if (normalized.includes('supercharger')) return 'Supercharger';
+                  return 'Away';
+                };
+                for (const session of sessions) {
+                  if (session.end === null || session.kwh < 0.1) continue;
+                  const month = parts(session.end);
+                  const key = `${month.year}-${month.month}`;
+                  if (!monthKeys.includes(key)) continue;
+                  totals[locationAt(session.end)][key] += session.kwh;
+                }
+                return Object.fromEntries(categories.map((name) => [
+                  name,
+                  monthKeys.map((key, index) => [monthTimes[index], Math.round(totals[name][key] * 10) / 10]),
+                ]));
+              })();
+              window.teslaMonthlyLocationEnergy = { ready: work };
+              const data = await work;
+              window.teslaMonthlyLocationEnergy.data = data;
+              return data.Home;
+          - entity: sensor.vehicle_charge_energy_added
+            name: Work
+            type: column
+            color: '#FF9F0A'
+            unit: " kWh"
+            float_precision: 1
+            show:
+              in_header: false
+              legend_value: false
+            data_generator: |
+              const data = await window.teslaMonthlyLocationEnergy?.ready;
+              return data?.Work || [];
+          - entity: sensor.vehicle_charge_energy_added
+            name: Away
+            type: column
+            color: '#8E8E93'
+            unit: " kWh"
+            float_precision: 1
+            show:
+              in_header: false
+              legend_value: false
+            data_generator: |
+              const data = await window.teslaMonthlyLocationEnergy?.ready;
+              return data?.Away || [];
+          - entity: sensor.vehicle_charge_energy_added
+            name: Supercharger
+            type: column
+            color: '#E53935'
+            unit: " kWh"
+            float_precision: 1
+            show:
+              in_header: false
+              legend_value: false
+            data_generator: |
+              const data = await window.teslaMonthlyLocationEnergy?.ready;
+              return data?.Supercharger || [];
 
 
       # ── Charger power ──
